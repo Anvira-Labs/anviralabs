@@ -1,52 +1,135 @@
 // ============================================================
 // ANVIRA LABS — shared site behaviour
+// Theme is applied before first paint by the inline script in each page's <head>.
 // ============================================================
 document.documentElement.classList.add('js');
 var AL_REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-var AL_FINE = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
 
 // Mobile nav toggle
 (function () {
-    var hamburger = document.querySelector('.hamburger');
-    var navMenu = document.querySelector('.nav-menu');
-    if (!hamburger || !navMenu) return;
+    var button = document.querySelector('.hamburger');
+    var menu = document.getElementById('nav-menu');
+    if (!button || !menu) return;
     function set(open) {
-        navMenu.classList.toggle('active', open);
-        hamburger.classList.toggle('active', open);
-        hamburger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        menu.classList.toggle('open', open);
+        button.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
-    hamburger.addEventListener('click', function () { set(!navMenu.classList.contains('active')); });
-    navMenu.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { set(false); }); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
-})();
-
-// Theme preview switcher: only appears when the URL contains ?themes
-(function () {
-    var params = new URLSearchParams(window.location.search);
-    var keep = params.has('themes') || (function () { try { return sessionStorage.getItem('al-themes') === '1'; } catch (e) { return false; } })();
-    if (!keep) return;
-    try { sessionStorage.setItem('al-themes', '1'); } catch (e) {}
-    var names = { clarity: 'Clarity', midnight: 'Midnight', ember: 'Ember', aurora: 'Aurora' };
-    var bar = document.createElement('div');
-    bar.className = 'theme-switch';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Preview theme');
-    Object.keys(names).forEach(function (key) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = names[key];
-        b.setAttribute('aria-pressed', document.documentElement.getAttribute('data-theme') === key ? 'true' : 'false');
-        b.addEventListener('click', function () {
-            document.documentElement.setAttribute('data-theme', key);
-            try { sessionStorage.setItem('al-theme', key); } catch (e) {}
-            bar.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
-        });
-        bar.appendChild(b);
+    button.addEventListener('click', function () { set(!menu.classList.contains('open')); });
+    menu.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { set(false); }); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && menu.classList.contains('open')) { set(false); button.focus(); }
     });
-    document.body.appendChild(bar);
 })();
 
-// Contact form, delivered by Web3Forms (same service as vipan.me).
+// Light/dark toggle. "midnight" is dark, "clarity" is light.
+// A choice made here is saved; until then the site follows the system setting.
+(function () {
+    var root = document.documentElement;
+    var button = document.querySelector('.theme-toggle');
+    var colors = { midnight: '#041c2a', clarity: '#f3f7f6' };
+    function current() { return root.getAttribute('data-theme') === 'clarity' ? 'clarity' : 'midnight'; }
+    function paint(theme) {
+        root.setAttribute('data-theme', theme);
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+            m.setAttribute('content', colors[theme]);
+            m.removeAttribute('media');
+        });
+        if (button) button.setAttribute('aria-pressed', theme === 'midnight' ? 'true' : 'false');
+    }
+    paint(current());
+    if (button) {
+        button.addEventListener('click', function () {
+            var next = current() === 'midnight' ? 'clarity' : 'midnight';
+            paint(next);
+            try { localStorage.setItem('al-theme', next); } catch (e) {}
+        });
+    }
+    if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: light)');
+        var follow = function (e) {
+            var saved = null;
+            try { saved = localStorage.getItem('al-theme'); } catch (err) {}
+            if (saved !== 'midnight' && saved !== 'clarity') paint(e.matches ? 'clarity' : 'midnight');
+        };
+        if (mq.addEventListener) mq.addEventListener('change', follow);
+        else if (mq.addListener) mq.addListener(follow);
+    }
+})();
+
+// Meridian: daytime (06:00–18:00 local) in Gurugram and Brampton, drawn on the
+// visitor's own 24-hour clock. Without JS the static fallback shows UTC.
+(function () {
+    var fig = document.querySelector('.meridian');
+    if (!fig || !window.Intl || !Intl.DateTimeFormat) return;
+
+    // Minutes east of UTC for a time zone at a given instant.
+    function offsetMinutes(tz, date) {
+        try {
+            var parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit'
+            }).formatToParts(date);
+            var v = {};
+            parts.forEach(function (p) { v[p.type] = p.value; });
+            var asUTC = Date.UTC(+v.year, +v.month - 1, +v.day, +v.hour % 24, +v.minute);
+            return Math.round((asUTC - date.getTime()) / 60000);
+        } catch (e) { return null; }
+    }
+    function clock(tz, date) {
+        return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+    }
+    function zoneName(tz, date) {
+        try {
+            var p = new Intl.DateTimeFormat(tz === 'Asia/Kolkata' ? 'en-IN' : 'en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(date);
+            for (var i = 0; i < p.length; i++) if (p[i].type === 'timeZoneName') return p[i].value;
+        } catch (e) {}
+        return '';
+    }
+    function mod24(h) { return ((h % 24) + 24) % 24; }
+
+    function draw() {
+        var now = new Date();
+        var viewer = -now.getTimezoneOffset(); // minutes east of UTC
+        var nowH = now.getHours() + now.getMinutes() / 60;
+        var ok = true;
+        fig.querySelectorAll('.mer-row').forEach(function (row) {
+            var tz = row.getAttribute('data-tz');
+            var off = offsetMinutes(tz, now);
+            if (off === null) { ok = false; return; }
+            // City 06:00 expressed on the viewer's clock.
+            var start = mod24(6 - off / 60 + viewer / 60);
+            var track = row.querySelector('.mer-track');
+            var spans = track.querySelectorAll('.mer-day');
+            var a = spans[0], b = spans[1];
+            if (start + 12 <= 24) {
+                a.style.setProperty('--s', start); a.style.setProperty('--l', 12);
+                b.style.setProperty('--l', 0);
+            } else {
+                a.style.setProperty('--s', start); a.style.setProperty('--l', 24 - start);
+                b.style.setProperty('--s', 0); b.style.setProperty('--l', start + 12 - 24);
+            }
+            var t = row.querySelector('.mer-time');
+            t.innerHTML = '<b>' + clock(tz, now) + '</b> ' + zoneName(tz, now);
+        });
+        if (!ok) return;
+        fig.querySelectorAll('.mer-now').forEach(function (line) {
+            line.style.setProperty('--n', nowH.toFixed(3));
+            line.classList.add('on');
+        });
+        var capNow = fig.querySelector('.mer-cap-now');
+        if (capNow) capNow.hidden = false;
+        var scale = fig.querySelector('.mer-scale-label');
+        if (scale) scale.textContent = 'Your time';
+        var cap = fig.querySelector('.mer-cap-scale');
+        if (cap) cap.textContent = 'on your local 24-hour clock';
+    }
+
+    draw();
+    if (!AL_REDUCED) fig.classList.add('animate');
+    setInterval(draw, 30000);
+})();
+
+// Contact form, delivered by Web3Forms.
 // Without JS it still posts as a normal HTML form. Success is only shown once the
 // service confirms delivery; on failure the visitor's text stays in the form.
 (function () {
@@ -66,7 +149,7 @@ var AL_FINE = !!(window.matchMedia && window.matchMedia('(hover: hover) and (poi
         status.hidden = false;
         status.classList.toggle('is-success', !!sent);
         status.textContent = text;
-        status.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        status.scrollIntoView({ behavior: AL_REDUCED ? 'auto' : 'smooth', block: 'nearest' });
     }
 
     form.addEventListener('submit', function (e) {
@@ -99,227 +182,5 @@ var AL_FINE = !!(window.matchMedia && window.matchMedia('(hover: hover) and (poi
                 submit.disabled = false;
                 submit.textContent = label;
             });
-    });
-})();
-
-
-// ============================================================
-// Motion layer (vanilla ports of Skiper UI / Vengeance UI patterns).
-// Everything is decorative: with JS off or reduced motion, content is static and visible.
-// ============================================================
-
-// Run cb once per element when it scrolls into view.
-function alOnView(els, cb, opts) {
-    els = Array.prototype.slice.call(els);
-    if (!els.length) return;
-    if (!('IntersectionObserver' in window)) { els.forEach(function (el) { cb(el, 0); }); return; }
-    var io = new IntersectionObserver(function (entries) {
-        var n = 0;
-        entries.forEach(function (entry) {
-            if (!entry.isIntersecting) return;
-            cb(entry.target, n++);
-            io.unobserve(entry.target);
-        });
-    }, opts || { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
-    els.forEach(function (el) { io.observe(el); });
-}
-
-// Scroll progress bar + floating nav state
-(function () {
-    var navbar = document.querySelector('.navbar');
-    var bar = document.createElement('div');
-    bar.className = 'scroll-progress';
-    bar.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(bar);
-    var ticking = false;
-    function update() {
-        ticking = false;
-        var y = window.scrollY || window.pageYOffset;
-        if (navbar) navbar.classList.toggle('scrolled', y > 20);
-        var max = document.documentElement.scrollHeight - window.innerHeight;
-        bar.style.transform = 'scaleX(' + (max > 0 ? Math.min(1, y / max) : 0) + ')';
-    }
-    update();
-    window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-    window.addEventListener('resize', update);
-})();
-
-// Current page in the nav, with a sliding pill indicator on desktop
-(function () {
-    var menu = document.querySelector('.nav-menu');
-    if (!menu) return;
-    var page = window.location.pathname.split('/').pop() || 'index.html';
-    var links = menu.querySelectorAll('a[href]');
-    var active = null;
-    links.forEach(function (a) {
-        if (a.getAttribute('href') === page) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); active = a; }
-    });
-    var ind = document.createElement('li');
-    ind.className = 'nav-indicator';
-    ind.setAttribute('aria-hidden', 'true');
-    menu.appendChild(ind);
-    menu.classList.add('has-indicator');
-    function move(a) {
-        if (!a || !a.offsetWidth) { ind.style.opacity = '0'; return; }
-        ind.style.width = a.offsetWidth + 'px';
-        ind.style.height = a.offsetHeight + 'px';
-        ind.style.transform = 'translate(' + a.offsetLeft + 'px,' + a.offsetTop + 'px)';
-        ind.style.opacity = '1';
-    }
-    function reset() {
-        ind.classList.add('no-anim');
-        move(active);
-        void ind.offsetWidth;
-        ind.classList.remove('no-anim');
-    }
-    reset();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(reset);
-    window.addEventListener('resize', reset);
-    links.forEach(function (a) {
-        a.addEventListener('mouseenter', function () { move(a); });
-        a.addEventListener('focus', function () { move(a); });
-    });
-    menu.addEventListener('mouseleave', function () { move(active); });
-    menu.addEventListener('focusout', function (e) { if (!menu.contains(e.relatedTarget)) move(active); });
-})();
-
-// Client logo wall becomes an infinite marquee (clone is hidden from AT and tab order)
-(function () {
-    if (AL_REDUCED) return;
-    var wall = document.querySelector('.logo-wall');
-    if (!wall) return;
-    var wrap = document.createElement('div');
-    wrap.className = 'marquee reveal';
-    var track = document.createElement('div');
-    track.className = 'marquee-track';
-    wall.parentNode.insertBefore(wrap, wall);
-    wrap.appendChild(track);
-    wall.classList.remove('reveal');
-    track.appendChild(wall);
-    var clone = wall.cloneNode(true);
-    clone.setAttribute('aria-hidden', 'true');
-    clone.querySelectorAll('a').forEach(function (a) { a.setAttribute('tabindex', '-1'); });
-    track.appendChild(clone);
-})();
-
-// Word-by-word blur-in for headings
-(function () {
-    if (AL_REDUCED) return;
-    var heads = document.querySelectorAll('.hero h1, .page-hero h1, .section-head h2, .cta-band h2, .service h2');
-    heads.forEach(function (el) {
-        var i = 0;
-        (function walk(node) {
-            Array.prototype.slice.call(node.childNodes).forEach(function (n) {
-                if (n.nodeType === 3) {
-                    var frag = document.createDocumentFragment();
-                    n.textContent.split(/(\s+)/).forEach(function (part) {
-                        if (!part) return;
-                        if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(part)); return; }
-                        var w = document.createElement('span');
-                        w.className = 'w';
-                        w.style.setProperty('--i', i++);
-                        w.textContent = part;
-                        frag.appendChild(w);
-                    });
-                    node.replaceChild(frag, n);
-                } else if (n.nodeType === 1) {
-                    if (n.classList.contains('grad-text')) { n.classList.add('w', 'w-inline'); n.style.setProperty('--i', i++); }
-                    else walk(n);
-                }
-            });
-        })(el);
-        el.classList.remove('reveal');
-        el.classList.add('split');
-    });
-    alOnView(heads, function (el) { el.classList.add('in'); });
-})();
-
-// Reveal on scroll (blur + rise), staggered within each batch
-(function () {
-    alOnView(document.querySelectorAll('.reveal'), function (el, n) {
-        setTimeout(function () { el.classList.add('in'); }, (n % 4) * 80);
-    });
-})();
-
-// Count-up numbers ("15+", "+40%", "−22%" keep their prefix/suffix)
-(function () {
-    if (AL_REDUCED) return;
-    alOnView(document.querySelectorAll('.fact-num'), function (el) {
-        var m = el.textContent.match(/^(\D*)(\d+)([\s\S]*)$/);
-        if (!m || +m[2] < 2) return;
-        var to = +m[2], pre = m[1], suf = m[3], t0 = null, dur = 1500;
-        function step(t) {
-            if (t0 === null) t0 = t;
-            var p = Math.min(1, (t - t0) / dur);
-            el.textContent = pre + Math.round(to * (1 - Math.pow(1 - p, 4))) + suf;
-            if (p < 1) requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-    }, { threshold: 0.4 });
-})();
-
-// Text scramble on mono labels (monospace, so width never changes)
-(function () {
-    if (AL_REDUCED) return;
-    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/#_';
-    var els = Array.prototype.filter.call(document.querySelectorAll('.eyebrow, .service .num'), function (el) { return !el.children.length; });
-    alOnView(els, function (el) {
-        var final = el.textContent, frame = 0, frames = 16;
-        var id = setInterval(function () {
-            frame++;
-            var out = '';
-            for (var k = 0; k < final.length; k++) {
-                var c = final[k];
-                out += (/[\s·&\/,.]/.test(c) || k < final.length * frame / frames) ? c : chars[(Math.random() * chars.length) | 0];
-            }
-            el.textContent = out;
-            if (frame >= frames) { clearInterval(id); el.textContent = final; }
-        }, 32);
-    });
-})();
-
-// Animated conic border beam on CTA panels
-(function () {
-    document.querySelectorAll('.cta-band, .form-card').forEach(function (el) {
-        var b = document.createElement('span');
-        b.className = 'beam';
-        b.setAttribute('aria-hidden', 'true');
-        el.insertBefore(b, el.firstChild);
-    });
-})();
-
-// Cursor spotlight on cards
-(function () {
-    var cards = document.querySelectorAll('.card, .employer, .record .fact, .faq-item, .form-card, .service');
-    cards.forEach(function (el) { el.classList.add('spot'); });
-    if (!AL_FINE) return;
-    document.addEventListener('pointermove', function (e) {
-        var el = e.target.closest && e.target.closest('.spot');
-        if (!el) return;
-        var r = el.getBoundingClientRect();
-        el.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-        el.style.setProperty('--my', (e.clientY - r.top) + 'px');
-    }, { passive: true });
-})();
-
-// Subtle tilt on client and team cards, magnetic primary buttons (fine pointers only)
-(function () {
-    if (!AL_FINE || AL_REDUCED) return;
-    document.querySelectorAll('.client-card, .team-card').forEach(function (el) {
-        el.classList.add('tilt');
-        el.addEventListener('pointermove', function (e) {
-            var r = el.getBoundingClientRect();
-            var x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
-            el.style.transform = 'perspective(900px) rotateX(' + (-y * 4).toFixed(2) + 'deg) rotateY(' + (x * 5).toFixed(2) + 'deg) translateY(-3px)';
-        });
-        el.addEventListener('pointerleave', function () { el.style.transform = ''; });
-    });
-    document.querySelectorAll('.btn-primary, .btn-light').forEach(function (el) {
-        el.addEventListener('pointermove', function (e) {
-            var r = el.getBoundingClientRect();
-            var x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
-            el.style.transform = 'translate(' + (x * 0.18).toFixed(1) + 'px,' + (y * 0.3).toFixed(1) + 'px)';
-        });
-        el.addEventListener('pointerleave', function () { el.style.transform = ''; });
     });
 })();
