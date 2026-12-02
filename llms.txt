@@ -9,7 +9,7 @@
 - Fractional CTO and advisory: technology roadmap, hiring and team structure, architecture and code reviews, technical due diligence. Typically 1–2 days a week. https://www.anviralabs.com/services.html#cto
 
 ## Clients
-ZodiacBee (Canada), TeamLease (India), Jobizo (India), Big Pluto (India), Thrill Factory (Rishikesh, India), DroneCraft (Rishikesh, India), BeFree, Eco Junction, OG Domains, Eternal Voice. https://www.anviralabs.com/work.html
+ZodiacBee (Canada), TeamLease (India), Jobizo (India), Big Pluto (India), Thrill Factory (Rishikesh, India), DroneCraft (Rishikesh, India), BeFree, Eco Junction. https://www.anviralabs.com/work.html
 
 ## Founders
 - Vipan Kumar, Founder and Technology Lead: 15+ years building software products, cloud platforms and engineering teams. https://vipan.me/
@@ -25,4 +25,4 @@ The founders' earlier full-time employers (Ciena, OnGrid, Dresma, Gigforce, Sign
 ## Contact
 contact@anviralabs.com, vipan@anviralabs.com, ritika@anviralabs.com. Book a call: https://calendly.com/contactvips/. Contact form: https://www.anviralabs.com/contact.html
 
-Last updated: 2026-12-02
+Last updated: 2026-12-01
